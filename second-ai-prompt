@@ -1,0 +1,521 @@
+# Ekibiina VSLA App — AI Implementation Prompt (Revised Share Model)
+
+## Purpose
+
+You are an AI software engineer tasked with continuing development of the **Ekibiina Flutter application**, an offline-first mobile app used by Village Savings and Loan Associations (VSLAs).
+
+The project already contains:
+
+* Flutter project structure
+* Hive database
+* Models: Member, Saving, Loan
+* Basic screens: Home, Members, Savings, Loans, Reports
+* CalculationService and DatabaseService
+
+Your job is to **refactor and extend the app** based on the specifications below.
+
+IMPORTANT RULES:
+
+* The app must work **100% offline**.
+* Target users are **village treasurers with limited technical experience**.
+* The UI must remain **very simple and fast**.
+* Avoid complex workflows.
+
+---
+
+# 1. Architecture Refactor (Critical)
+
+Refactor the project to use **Riverpod** for state management.
+
+Replace widget-level state with providers.
+
+New architecture:
+
+```
+lib/
+
+core/
+  database/
+    database_service.dart
+  calculations/
+    calculation_service.dart
+
+models/
+
+providers/
+  auth_provider.dart
+  member_provider.dart
+  loan_provider.dart
+  meeting_provider.dart
+  cycle_provider.dart
+
+features/
+  auth/
+  members/
+  meetings/
+  loans/
+  reports/
+
+widgets/
+
+main.dart
+```
+
+Providers must:
+
+* Load data from Hive
+* Update Hive
+* Provide reactive state to UI
+
+Use **StateNotifierProvider**.
+
+---
+
+# 2. Offline Password Login
+
+Implement a **simple offline password lock**.
+
+Goal: Prevent unauthorized edits if someone accesses the phone.
+
+Requirements:
+
+* First launch asks treasurer to **create password**
+* Password stored **hashed using SHA256**
+* Stored locally in Hive
+* No internet required
+
+Flow:
+
+```
+First Launch
+ → Create Password
+
+Normal Launch
+ → Enter Password
+ → Unlock App
+```
+
+Model:
+
+```
+AppSettings
+  passwordHash
+```
+
+Hive box:
+
+```
+settings
+```
+
+---
+
+# 3. VSLA Cycle System
+
+Savings groups operate in **cycles (usually yearly)**.
+
+At the end of a cycle:
+
+* savings distributed
+* loans cleared
+* new cycle starts
+
+Create model:
+
+```
+Cycle
+  id
+  name
+  startDate
+  endDate
+
+  shareValue
+  defaultFine
+
+  isActive
+```
+
+Rules:
+
+* Only **one cycle can be active**.
+
+All financial records belong to a cycle.
+
+---
+
+# 4. Share-Based Member Commitment Model
+
+In VSLA groups, the term **"share"** refers to the **smallest savings installment** a member commits to per meeting.
+
+Example:
+
+Share value = 1000 shillings
+
+Members commit to a **fixed number of shares at the start of the cycle**.
+
+Example:
+
+Member A
+shares = 1
+weekly deposit = 1 × 1000 = 1000
+
+Member B
+shares = 5
+weekly deposit = 5 × 1000 = 5000
+
+Important rules:
+
+* Number of shares is **fixed for the entire cycle**
+* Members **cannot change shares mid-cycle**
+* Share value is **defined at cycle creation** and does not change
+
+Member model must include:
+
+```
+Member
+  id
+  name
+  phone
+  shares
+  cycleId
+```
+
+Deposit rule:
+
+```
+amount = shares * shareValue
+```
+
+---
+
+# 5. Weekly Meeting System
+
+VSLA groups meet **once per week**.
+
+Create model:
+
+```
+Meeting
+  id
+  cycleId
+  date
+  isClosed
+```
+
+Meetings track weekly activity.
+
+Workflow:
+
+```
+Start Meeting
+
+Record deposits
+Record loan requests
+Record loan payments
+
+Close Meeting
+```
+
+---
+
+# 6. Deposits System
+
+Rename "Savings" to **Deposits**.
+
+Members deposit **their committed share amount each meeting**.
+
+Model:
+
+```
+Deposit
+  id
+  memberId
+  meetingId
+  cycleId
+  amount
+  shares
+  date
+```
+
+Rule:
+
+```
+amount = shares * shareValue
+```
+
+Normally:
+
+```
+shares = member.shares
+```
+
+---
+
+# 7. Defaulting System
+
+If a member **does not deposit during a meeting**, they are marked as **defaulting**.
+
+When a meeting is closed:
+
+System must check all members.
+
+If a member has **no deposit recorded**, then:
+
+* They are marked as **defaulted for that meeting**
+* A **default fine is applied**
+
+Fine value comes from:
+
+```
+cycle.defaultFine
+```
+
+Fine model:
+
+```
+Fine
+  id
+  memberId
+  meetingId
+  cycleId
+  amount
+  reason
+```
+
+Reason examples:
+
+```
+missed deposit
+late payment
+```
+
+---
+
+# 8. Loan System (Improved Database Design)
+
+Do not store repayment totals directly.
+
+Use payment records.
+
+Loan model:
+
+```
+Loan
+  id
+  memberId
+  cycleId
+
+  principal
+  interest
+
+  dateIssued
+```
+
+LoanPayment model:
+
+```
+LoanPayment
+  id
+  loanId
+  amount
+  date
+```
+
+Loan balance calculation:
+
+```
+balance = principal + interest - sum(payments)
+```
+
+Benefits:
+
+* full payment history
+* audit trail
+* better reporting
+
+---
+
+# 9. Meeting Mode UI
+
+Create **Meeting Mode** designed for real weekly meetings.
+
+Example layout:
+
+```
+Start Meeting
+
+Member List
+
+For each member:
+
+[Record Deposit]
+[Loan]
+[Loan Payment]
+
+After meeting
+
+Close Meeting
+```
+
+When meeting closes:
+
+System automatically:
+
+* checks missing deposits
+* creates default fines
+
+---
+
+# 10. Member Search (Required)
+
+Large groups may have **100+ members**.
+
+Members screen must support search.
+
+Search by:
+
+```
+name
+phone
+```
+
+Requirements:
+
+* fast
+* case insensitive
+* real-time filtering
+
+Use:
+
+```
+TextField
+ListView.builder
+```
+
+---
+
+# 11. Backup and Restore
+
+Treasurer must be able to **backup data locally**.
+
+Features:
+
+```
+Export Backup
+Import Backup
+```
+
+Backup format:
+
+```
+JSON
+```
+
+Example:
+
+```
+ekibiina_backup_2026_03_24.json
+```
+
+Backup must include:
+
+* members
+* cycles
+* meetings
+* deposits
+* loans
+* loan payments
+* fines
+
+Use:
+
+```
+path_provider
+```
+
+---
+
+# 12. UI Design Rules
+
+Users may have limited tech experience.
+
+Follow strict simplicity rules.
+
+* large buttons
+* minimal typing
+* few screens
+* clear icons
+
+Home screen:
+
+```
+Start Meeting
+Members
+Loans
+Reports
+Backup
+```
+
+---
+
+# 13. Reports
+
+Reports must be **cycle based**.
+
+Metrics:
+
+```
+Total Deposits
+Total Interest
+Total Fines
+Outstanding Loans
+```
+
+Payout formula:
+
+```
+(member deposits / total deposits) * (total deposits + interest + fines)
+```
+
+---
+
+# 14. Implementation Order
+
+AI must implement features in this order:
+
+1. Riverpod architecture
+2. Password login
+3. Cycle system
+4. Member share commitment
+5. Deposit model
+6. Loan payment model
+7. Meeting model
+8. Default fine logic
+9. Meeting Mode UI
+10. Member search
+11. Backup system
+12. Updated reports
+
+---
+
+# 15. Code Quality Requirements
+
+* clean architecture
+* business logic in services
+* UI separated from logic
+* reusable widgets
+
+Add comments explaining:
+
+* VSLA concepts
+* share rules
+* deposit logic
+* fine rules
+
+---
+
+# End of Prompt
+
+This document is the **source of truth for the next development phase of Ekibiina**.
+
+The AI agent should extend the existing Flutter project without breaking current functionality.
